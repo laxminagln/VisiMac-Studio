@@ -6,7 +6,6 @@
 
 [![PyPI Version](https://img.shields.io/pypi/v/visimac.svg?style=flat-record&color=6366F1)](https://pypi.org/project/visimac/)
 [![Python Version](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#-cross-platform-support)
 
 ---
