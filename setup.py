@@ -27,6 +27,7 @@ extensions = [
 
 setup(
     name="visimac",
+    version="1.0.1"
     packages=find_packages(),
     ext_modules=cythonize(
         extensions,
