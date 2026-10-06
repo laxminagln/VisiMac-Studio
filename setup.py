@@ -2,18 +2,21 @@ from setuptools import setup, find_packages
 from Cython.Build import cythonize
 from setuptools.extension import Extension
 from setuptools.command.build_py import build_py as _build_py
+import os
+import glob
 
-# Custom build command that strips out raw .py source files from the build step
+# Custom build step to remove raw .py files when C-extensions are compiled
 class build_py_exclude_source(_build_py):
     def run(self):
         super().run()
-        # Find and remove any .py file that has a corresponding compiled C-extension (.pyd/.so)
-        import glob
-        import os
+        # Locate the compiled build directory and remove app_core.py
         for build_lib in glob.glob(os.path.join(self.build_lib, "visimac")):
             py_file = os.path.join(build_lib, "app_core.py")
+            c_file = os.path.join(build_lib, "app_core.c")
             if os.path.exists(py_file):
                 os.remove(py_file)
+            if os.path.exists(c_file):
+                os.remove(c_file)
 
 extensions = [
     Extension(
