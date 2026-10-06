@@ -9,7 +9,6 @@ import glob
 class build_py_exclude_source(_build_py):
     def run(self):
         super().run()
-        # Locate the compiled build directory and remove app_core.py
         for build_lib in glob.glob(os.path.join(self.build_lib, "visimac")):
             py_file = os.path.join(build_lib, "app_core.py")
             c_file = os.path.join(build_lib, "app_core.c")
@@ -28,13 +27,13 @@ extensions = [
 setup(
     name="visimac",
     version="1.0.1",
-    packages=find_packages(),
+    packages=find_packages(),  # Ensure the preceding argument ends with a comma
     ext_modules=cythonize(
         extensions,
         compiler_directives={'language_level': "3"},
         annotate=False
     ),
     cmdclass={
-        'build_py': build_py_exclude_source,  # Force exclusion of app_core.py
+        'build_py': build_py_exclude_source,
     },
 )
