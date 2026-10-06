@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel", "Cython>=3.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visimac"
+version = "1.0.0"
+description = "VisiMac - High-Performance Deep Learning, Computer Vision & Dataset Preparation Engine"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "PyQt6",
+    "opencv-python",
+    "numpy",
+    "torch",
+    "pillow",
+    "pandas",
+    "matplotlib",
+    "pyyaml"
+]
+
+[project.scripts]
+visimac = "visimac.app_core:main"
