@@ -1,0 +1,5 @@
+global-exclude *.py
+global-exclude *.pyc
+global-exclude *.c
+include visimac/__init__.py
+include visimac/__main__.py
