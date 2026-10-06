@@ -48,23 +48,6 @@ visimac
 
 ---
 
-## 📂 Project Architecture
-
-```text
-visimac/
-│
-├── visimac/                    # Source Directory
-│   ├── __init__.py             # Entry-point package setup
-│   ├── __main__.py             # Terminal execution runner
-│   └── app_core.py             # Workstation Application Logic & PyQt UI
-│
-├── pyproject.toml              # Build & dependency metadata
-├── setup.py                    # Cython C-extension compilation script
-└── README.md                   # Documentation
-```
-
----
-
 ## 🚀 Workstation Guide
 
 ### 1. Interactive Workspace & Annotator
@@ -92,26 +75,6 @@ visimac/
 * **Live Loss Analytics:** Monitor real-time training progress via live-rendered loss curves and metric breakdowns (`Precision`, `Recall`, `mAP50`, `mAP50-95`).
 * **One-Click Export:** Convert standard `.pt` model weights into edge-ready deployment binaries (`ONNX`, `TensorRT/Engine`, `OpenVINO`, `TorchScript`, `CoreML`).
 
----
-
-## 🔒 Source Code Protection & C-Extension Compilation
-
-To package **VisiMac Studio** for distribution while protecting Python source files, build native compiled C-extensions (`.pyd` on Windows, `.so` on Linux/macOS) using **Cython**.
-
-### Local Build Steps
-
-1. Install build tools:
-   ```bash
-   pip install setuptools wheel cython build
-   ```
-
-2. Compile C-extensions in-place and build binary wheels:
-   ```bash
-   python setup.py build_ext --inplace
-   python -m build --wheel
-   ```
-
-> **Note:** Only publish binary wheel files (`.whl`) located in `dist/`. **Do not upload source distributions (`.tar.gz`)** to keep `.py` code hidden.
 
 ---
 
@@ -125,12 +88,6 @@ To package **VisiMac Studio** for distribution while protecting Python source fi
 
 ---
 
-## 📄 License
-
-Distributed under the **MIT License**. See `LICENSE` for more information.
-
----
-
 <div align="center">
-  <sub>Built for computer vision workflows. Developed with PyQt6, OpenCV, PyTorch, and Cython.</sub>
+  <sub>Built for computer vision workflows.</sub>
 </div>
