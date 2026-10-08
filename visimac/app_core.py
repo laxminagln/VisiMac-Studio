@@ -1993,7 +1993,7 @@ class VisiMacStudio(QMainWindow):
         self.combo_grid_mode.clear()
         self.combo_grid_mode.addItems(options)
 
-    def process_image_splitting(self):
+    def process_image_splitting(self, *args):
         in_path = self.entry_split_in.text().strip()
         out_path = self.entry_split_out.text().strip()
 
@@ -2047,7 +2047,7 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Splitting Success", f"Split {len(files)} images into {created_count} tile parts.")
 
-    def aug_load_input(self):
+    def aug_load_input(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Input Directory")
         if folder:
             self.aug_entry_in.setText(folder)
@@ -2059,7 +2059,7 @@ class VisiMacStudio(QMainWindow):
             self.aug_image_paths = sorted(list(paths))
             self.aug_update_status()
 
-    def aug_load_output(self):
+    def aug_load_output(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Output Directory")
         if folder:
             self.aug_entry_out.setText(folder)
