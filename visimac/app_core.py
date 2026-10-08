@@ -224,52 +224,107 @@ class ZoomableView(QGraphicsView):
 class InteractiveCanvas(QGraphicsScene):
     polygon_completed = pyqtSignal(QPolygonF)
     point_clicked = pyqtSignal(QPointF)
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.draw_mode = "Select/Move"; self.current_polygon = []; self.drawing = False; self.temp_poly_item = None; self.start_pos = None
-    def set_draw_mode(self, mode): self.draw_mode = mode; self.reset_drawing()
+        self.draw_mode = "Select/Move"
+        self.current_polygon = []
+        self.drawing = False
+        self.temp_poly_item = None
+        self.start_pos = None
+
+    def set_draw_mode(self, mode):
+        self.draw_mode = mode
+        self.reset_drawing()
+
     def mousePressEvent(self, event):
-        if self.draw_mode in ("Crop", "Warp"):
-            if event.button() == Qt.MouseButton.LeftButton: self.point_clicked.emit(event.scenePos()); event.accept()
+        # Pass event through to View when in Select/Move mode for scroll/panning
+        if self.draw_mode == "Select/Move":
+            super().mousePressEvent(event)
             return
-        if self.draw_mode == "Select/Move": return super().mousePressEvent(event)
+
+        if self.draw_mode in ("Crop", "Warp"):
+            if event.button() == Qt.MouseButton.LeftButton:
+                self.point_clicked.emit(event.scenePos())
+                event.accept()
+            return
+
         if event.button() == Qt.MouseButton.LeftButton:
             for item in self.items(event.scenePos()):
-                if isinstance(item, QGraphicsPolygonItem) and item != self.temp_poly_item: return super().mousePressEvent(event)
-            if self.draw_mode == "Polygon": self.drawing = True; self.current_polygon.append(event.scenePos()); self.update_preview()
-            else: self.drawing = True; self.start_pos = event.scenePos()
+                if isinstance(item, QGraphicsPolygonItem) and item != self.temp_poly_item:
+                    super().mousePressEvent(event)
+                    return
+            if self.draw_mode == "Polygon":
+                self.drawing = True
+                self.current_polygon.append(event.scenePos())
+                self.update_preview()
+            else:
+                self.drawing = True
+                self.start_pos = event.scenePos()
             event.accept()
         elif event.button() == Qt.MouseButton.RightButton and self.drawing and self.draw_mode == "Polygon":
-            if len(self.current_polygon) > 2: self.polygon_completed.emit(QPolygonF(self.current_polygon))
-            self.reset_drawing(); event.accept()
-        else: super().mousePressEvent(event)
+            if len(self.current_polygon) > 2:
+                self.polygon_completed.emit(QPolygonF(self.current_polygon))
+            self.reset_drawing()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
     def mouseMoveEvent(self, event):
-        if self.draw_mode in ("Crop", "Warp", "Select/Move"): return super().mouseMoveEvent(event)
-        if self.drawing and self.draw_mode != "Polygon" and self.start_pos: self.current_polygon = self.calculate_shape(self.start_pos, event.scenePos()); self.update_preview(); event.accept()
-        else: super().mouseMoveEvent(event)
+        if self.draw_mode in ("Crop", "Warp", "Select/Move"):
+            super().mouseMoveEvent(event)
+            return
+
+        if self.drawing and self.draw_mode != "Polygon" and self.start_pos:
+            self.current_polygon = self.calculate_shape(self.start_pos, event.scenePos())
+            self.update_preview()
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event):
-        if self.draw_mode in ("Crop", "Warp", "Select/Move"): return super().mouseReleaseEvent(event)
+        if self.draw_mode in ("Crop", "Warp", "Select/Move"):
+            super().mouseReleaseEvent(event)
+            return
+
         if event.button() == Qt.MouseButton.LeftButton and self.draw_mode != "Polygon":
             if self.drawing and self.start_pos:
                 pts = self.calculate_shape(self.start_pos, event.scenePos())
-                if len(pts) > 2: self.polygon_completed.emit(QPolygonF(pts))
-                self.reset_drawing(); event.accept()
-        else: super().mouseReleaseEvent(event)
+                if len(pts) > 2:
+                    self.polygon_completed.emit(QPolygonF(pts))
+                self.reset_drawing()
+                event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
     def calculate_shape(self, start, end):
         pts = []
-        if self.draw_mode == "Rectangle": pts = [start, QPointF(end.x(), start.y()), end, QPointF(start.x(), end.y())]
+        if self.draw_mode == "Rectangle":
+            pts = [start, QPointF(end.x(), start.y()), end, QPointF(start.x(), end.y())]
         elif self.draw_mode in ("Circle", "Pentagon"):
             rx, ry = end.x() - start.x(), end.y() - start.y()
-            if (radius := math.sqrt(rx*rx + ry*ry)) > 1:
+            if (radius := math.sqrt(rx * rx + ry * ry)) > 1:
                 sides = 32 if self.draw_mode == "Circle" else 5
-                for i in range(sides): angle = -math.pi/2 + (i*2*math.pi/sides); pts.append(QPointF(start.x() + radius*math.cos(angle), start.y() + radius*math.sin(angle)))
+                for i in range(sides):
+                    angle = -math.pi / 2 + (i * 2 * math.pi / sides)
+                    pts.append(QPointF(start.x() + radius * math.cos(angle), start.y() + radius * math.sin(angle)))
         return pts
+
     def update_preview(self):
-        if self.temp_poly_item: self.removeItem(self.temp_poly_item)
-        if self.current_polygon: self.temp_poly_item = QGraphicsPolygonItem(QPolygonF(self.current_polygon)); self.temp_poly_item.setPen(QPen(QColor("#6366F1"), 2, Qt.PenStyle.DashLine)); self.addItem(self.temp_poly_item)
+        if self.temp_poly_item:
+            self.removeItem(self.temp_poly_item)
+        if self.current_polygon:
+            self.temp_poly_item = QGraphicsPolygonItem(QPolygonF(self.current_polygon))
+            self.temp_poly_item.setPen(QPen(QColor("#6366F1"), 2, Qt.PenStyle.DashLine))
+            self.addItem(self.temp_poly_item)
+
     def reset_drawing(self):
-        if self.temp_poly_item: self.removeItem(self.temp_poly_item); self.temp_poly_item = None
-        self.current_polygon = []; self.drawing = False; self.start_pos = None
+        if self.temp_poly_item:
+            self.removeItem(self.temp_poly_item)
+            self.temp_poly_item = None
+        self.current_polygon = []
+        self.drawing = False
+        self.start_pos = None
 
 class LabelDialog(QDialog):
     def __init__(self, existing_classes, last_label="", parent=None):
@@ -1163,33 +1218,6 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the manipualted image.")
 
-    # def generate_synthetic_dataset(self, *args):
-    #     out_dir = self.aug_entry_out.text().strip()
-    #     if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
-    #         QMessageBox.warning(self, "Error", "No image currently loaded on the canvas to enrich.")
-    #         return
-
-    #     if not out_dir:
-    #         QMessageBox.warning(self, "Error", "Ensure output directory is set.")
-    #         return
-
-    #     os.makedirs(out_dir, exist_ok=True)
-    #     count = self.spin_aug_gen_count.value()
-
-    #     # Capture the active base image with applied crop/warp/rotation state
-    #     base_img = self.aug_active_base_img.copy()
-
-    #     timestamp = int(time.time())
-    #     created = 0
-
-    #     for i in range(count):
-    #         img_aug = self.get_aug_image(base_img)
-    #         if img_aug is not None:
-    #             cv2.imwrite(os.path.join(out_dir, f"enriched_{timestamp}_variant_{i+1}.jpg"), img_aug)
-    #             created += 1
-
-    #     QMessageBox.information(self, "Success", f"Single image enrichment completed! Saved {created} variant(s) to output directory.")
-
     def setup_config_tab(self, *args):
         main_layout = QVBoxLayout()
 
@@ -1372,7 +1400,17 @@ class VisiMacStudio(QMainWindow):
         export_group = QGroupBox("One-Click Production Export")
         export_layout = QFormLayout()
 
+        export_dir_row = QHBoxLayout()
         self.entry_export_dir = QLineEdit("exports")
+        btn_browse_export_dir = QPushButton("Browse...")
+        btn_browse_export_dir.clicked.connect(
+            lambda: self.entry_export_dir.setText(
+                QFileDialog.getExistingDirectory(self, "Select Export Directory") or self.entry_export_dir.text()
+            )
+        )
+        export_dir_row.addWidget(self.entry_export_dir)
+        export_dir_row.addWidget(btn_browse_export_dir)
+
         self.combo_export_format = QComboBox()
         self.combo_export_format.addItems(["onnx", "engine", "openvino", "torchscript", "coreml"])
 
@@ -1380,14 +1418,10 @@ class VisiMacStudio(QMainWindow):
         btn_run_export.setObjectName("primaryBtn")
         btn_run_export.clicked.connect(self.run_model_export)
 
-        export_layout.addRow("Export Target Dir:", self.entry_export_dir)
+        export_layout.addRow("Export Target Dir:", export_dir_row)
         export_layout.addRow("Format Engine:", self.combo_export_format)
         export_layout.addRow(btn_run_export)
         export_group.setLayout(export_layout)
-
-        top_row.addWidget(inf_group, stretch=2)
-        top_row.addWidget(export_group, stretch=1)
-        main_layout.addLayout(top_row)
 
         # Visual Display
         self.inf_view = ZoomableView()
