@@ -363,7 +363,8 @@ class VisiMacStudio(QMainWindow):
         self.setWindowTitle("VisiMac Studio - Deep Learning Workstation")
         script_dir = os.path.dirname(os.path.abspath(__file__))
         icon_path = os.path.join(script_dir, "VisiMac-Studio-icon.png")
-        self.setWindowIcon(QIcon(icon_path))
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
         self.resize(1500, 950)
         self.is_dark_mode = True
 
@@ -953,6 +954,20 @@ class VisiMacStudio(QMainWindow):
         btn_aug_preview.clicked.connect(self.run_aug_preview)
         right_layout.addWidget(btn_aug_preview)
 
+        # Image Queue Navigation Row
+        aug_nav_row = QHBoxLayout()
+        btn_aug_prev = QPushButton("◄ Previous Image")
+        btn_aug_prev.clicked.connect(self.aug_prev_image)
+        self.aug_lbl_counter = QLabel("0 / 0")
+        self.aug_lbl_counter.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_aug_next = QPushButton("Next Image ►")
+        btn_aug_next.clicked.connect(self.aug_next_image)
+
+        aug_nav_row.addWidget(btn_aug_prev)
+        aug_nav_row.addWidget(self.aug_lbl_counter, stretch=1)
+        aug_nav_row.addWidget(btn_aug_next)
+        right_layout.addLayout(aug_nav_row)
+
         right_panel.setLayout(right_layout)
 
         main_layout.addWidget(left_panel)
@@ -994,6 +1009,31 @@ class VisiMacStudio(QMainWindow):
                 self.aug_warp_points = []
                 self.aug_combo_mode.setCurrentText("Select/Move")
                 self.render_aug_canvas()
+
+    def aug_load_current_image(self):
+        if not self.aug_image_paths or not (0 <= getattr(self, 'aug_current_idx', 0) < len(self.aug_image_paths)):
+            return
+        path = self.aug_image_paths[self.aug_current_idx]
+        img = cv2.imread(path)
+        if img is None:
+            return
+        self.aug_original_cv_img = img.copy()
+        self.aug_display_cv_img = img.copy()
+        self.aug_active_base_img = img.copy()
+        self.aug_crop_points, self.aug_warp_points = [], []
+        if hasattr(self, 'aug_lbl_counter'):
+            self.aug_lbl_counter.setText(f"{self.aug_current_idx + 1} / {len(self.aug_image_paths)} - {os.path.basename(path)}")
+        self.render_aug_canvas()
+
+    def aug_prev_image(self, *args):
+        if hasattr(self, 'aug_image_paths') and self.aug_image_paths:
+            self.aug_current_idx = (getattr(self, 'aug_current_idx', 0) - 1 + len(self.aug_image_paths)) % len(self.aug_image_paths)
+            self.aug_load_current_image()
+
+    def aug_next_image(self, *args):
+        if hasattr(self, 'aug_image_paths') and self.aug_image_paths:
+            self.aug_current_idx = (getattr(self, 'aug_current_idx', 0) + 1) % len(self.aug_image_paths)
+            self.aug_load_current_image()
 
     def aug_rotate_fixed(self, angle):
         if not hasattr(self, 'aug_display_cv_img') or self.aug_display_cv_img is None: return
@@ -1118,37 +1158,37 @@ class VisiMacStudio(QMainWindow):
         for i in range(count):
             img_aug = self.get_aug_image(base_img)
             if img_aug is not None:
-                cv2.imwrite(os.path.join(out_dir, f"warped_enriched_{timestamp}_var_{i+1}.jpg"), img_aug)
+                cv2.imwrite(os.path.join(out_dir, f"image_enriched_{timestamp}_var_{i+1}.jpg"), img_aug)
                 created += 1
 
-        QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the warped image.")
+        QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the manipualted image.")
 
-    def generate_synthetic_dataset(self, *args):
-        out_dir = self.aug_entry_out.text().strip()
-        if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
-            QMessageBox.warning(self, "Error", "No image currently loaded on the canvas to enrich.")
-            return
+    # def generate_synthetic_dataset(self, *args):
+    #     out_dir = self.aug_entry_out.text().strip()
+    #     if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
+    #         QMessageBox.warning(self, "Error", "No image currently loaded on the canvas to enrich.")
+    #         return
 
-        if not out_dir:
-            QMessageBox.warning(self, "Error", "Ensure output directory is set.")
-            return
+    #     if not out_dir:
+    #         QMessageBox.warning(self, "Error", "Ensure output directory is set.")
+    #         return
 
-        os.makedirs(out_dir, exist_ok=True)
-        count = self.spin_aug_gen_count.value()
+    #     os.makedirs(out_dir, exist_ok=True)
+    #     count = self.spin_aug_gen_count.value()
 
-        # Capture the active base image with applied crop/warp/rotation state
-        base_img = self.aug_active_base_img.copy()
+    #     # Capture the active base image with applied crop/warp/rotation state
+    #     base_img = self.aug_active_base_img.copy()
 
-        timestamp = int(time.time())
-        created = 0
+    #     timestamp = int(time.time())
+    #     created = 0
 
-        for i in range(count):
-            img_aug = self.get_aug_image(base_img)
-            if img_aug is not None:
-                cv2.imwrite(os.path.join(out_dir, f"enriched_{timestamp}_variant_{i+1}.jpg"), img_aug)
-                created += 1
+    #     for i in range(count):
+    #         img_aug = self.get_aug_image(base_img)
+    #         if img_aug is not None:
+    #             cv2.imwrite(os.path.join(out_dir, f"enriched_{timestamp}_variant_{i+1}.jpg"), img_aug)
+    #             created += 1
 
-        QMessageBox.information(self, "Success", f"Single image enrichment completed! Saved {created} variant(s) to output directory.")
+    #     QMessageBox.information(self, "Success", f"Single image enrichment completed! Saved {created} variant(s) to output directory.")
 
     def setup_config_tab(self, *args):
         main_layout = QVBoxLayout()
@@ -1453,7 +1493,7 @@ class VisiMacStudio(QMainWindow):
 
         self.fit_canvas_to_screen()
 
-    def fit_canvas_to_screen(self):
+    def fit_canvas_to_screen(self, *args):
         if self.canvas.sceneRect().width() > 0:
             self.canvas_view.fitInView(self.canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
@@ -1503,11 +1543,11 @@ class VisiMacStudio(QMainWindow):
         except ValueError:
             QMessageBox.critical(self, "Error", "Enter a valid numeric angle.")
 
-    def reset_image(self):
-        if self.original_cv_img is not None:
-            self.display_cv_img = self.original_cv_img.copy()
-            self.crop_points, self.warp_points = [], []
-            self.render_canvas_image()
+    # def reset_image(self):
+    #     if self.original_cv_img is not None:
+    #         self.display_cv_img = self.original_cv_img.copy()
+    #         self.crop_points, self.warp_points = [], []
+    #         self.render_canvas_image()
 
     def handle_new_poly(self, polygon):
         dialog = LabelDialog(self.classes, self.last_label, self)
@@ -1571,7 +1611,7 @@ class VisiMacStudio(QMainWindow):
         self.table_objects.blockSignals(False)
         self.canvas.blockSignals(False)
 
-    def save_current_annotations(self):
+    def save_current_annotations(self, *args):
         if not self.image_paths or self.display_cv_img is None or self.current_idx >= len(self.image_paths): return
         img_path = self.image_paths[self.current_idx]
         txt_path = os.path.splitext(img_path)[0] + ".txt"
@@ -1703,7 +1743,7 @@ class VisiMacStudio(QMainWindow):
         self.update_annotation_colors()
         self.table_objects.blockSignals(False)
 
-    def ann_delete_selected(self):
+    def ann_delete_selected(self, *args):
         row = self.table_objects.currentRow()
         if 0 <= row < len(self.annotations):
             item = self.annotations.pop(row)['item']
@@ -2057,7 +2097,10 @@ class VisiMacStudio(QMainWindow):
                 if os.path.splitext(f)[1].lower() in valid_exts:
                     paths.add(os.path.normpath(os.path.join(folder, f)))
             self.aug_image_paths = sorted(list(paths))
+            self.aug_current_idx = 0
             self.aug_update_status()
+            if self.aug_image_paths:
+                self.aug_load_current_image()
 
     def aug_load_output(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Output Directory")
@@ -2241,10 +2284,11 @@ def main():
     try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('visimac.studio.engine.1.0')
     except Exception: pass
     
-    # Absolute path fix for global application/taskbar icon
+    # Replace how icon_path is loaded in __init__ and main:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     icon_path = os.path.join(script_dir, "VisiMac-Studio-icon.png")
-    app.setWindowIcon(QIcon(icon_path))
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
     
     window = VisiMacStudio()
     window.show()
