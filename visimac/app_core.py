@@ -172,7 +172,6 @@ class HelpDialog(QDialog):
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close, alignment=Qt.AlignmentFlag.AlignRight)
 
-
 class StreamToSignal:
     def __init__(self, signal): self.signal = signal
     def write(self, text):
@@ -189,37 +188,80 @@ class QtHandler(logging.Handler):
 class ZoomableView(QGraphicsView):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.scene = QGraphicsScene(self); self.setScene(self.scene)
-        self.setRenderHint(QPainter.RenderHint.Antialiasing); self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag); self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse); self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._is_panning = False
+        self._pan_start_pos = QPointF()
+
     def set_interaction_mode(self, mode):
-        if mode == "Select/Move": self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag); self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
-        else: self.setDragMode(QGraphicsView.DragMode.NoDrag); self.viewport().setCursor(Qt.CursorShape.CrossCursor)
-    def set_image(self, pixmap):
-        self.scene.clear(); self.pixmap_item = self.scene.addPixmap(pixmap)
-        self.setSceneRect(QRectF(pixmap.rect())); self.fitInView(self.pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
+        if mode == "Select/Move":
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+
     def wheelEvent(self, event):
-        if self.scene.items():
-            z = 1.15 if event.angleDelta().y() > 0 else 1/1.15
-            self.scale(z, z)
-        else: super().wheelEvent(event)
+        scene = self.scene()
+        if scene and scene.items():
+            zoom = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
+            self.scale(zoom, zoom)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton:
-            self._is_panning = True; self._pan_start_pos = event.position()
-            self.setCursor(Qt.CursorShape.ClosedHandCursor); event.accept()
-        else: super().mousePressEvent(event)
+        curr_scene = self.scene()
+        draw_mode = getattr(curr_scene, 'draw_mode', "Select/Move")
+        
+        # Pan via Middle-Click or Left-Click in Select/Move mode (when not clicking on an interactive shape)
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton 
+            and draw_mode == "Select/Move"
+            and not (curr_scene and curr_scene.itemAt(self.mapToScene(event.position().toPoint()), self.transform()))
+        ):
+            self._is_panning = True
+            self._pan_start_pos = event.position()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def mouseMoveEvent(self, event):
         if self._is_panning:
             delta = event.position() - self._pan_start_pos
             self.horizontalScrollBar().setValue(int(self.horizontalScrollBar().value() - delta.x()))
             self.verticalScrollBar().setValue(int(self.verticalScrollBar().value() - delta.y()))
-            self._pan_start_pos = event.position(); event.accept()
-        else: super().mouseMoveEvent(event)
+            self._pan_start_pos = event.position()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton:
-            self._is_panning = False; self.setCursor(Qt.CursorShape.ArrowCursor); event.accept()
-        else: super().mouseReleaseEvent(event)
+        if self._is_panning:
+            self._is_panning = False
+            draw_mode = getattr(self.scene(), 'draw_mode', "Select/Move")
+            self.set_interaction_mode(draw_mode)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def set_image(self, pixmap, keep_transform=False):
+        curr_scene = self.scene()
+        if not curr_scene:
+            curr_scene = QGraphicsScene(self)
+            self.setScene(curr_scene)
+            
+        if not keep_transform:
+            self.resetTransform()
+            
+        curr_scene.clear()
+        pixmap_item = curr_scene.addPixmap(pixmap)
+        curr_scene.setSceneRect(QRectF(pixmap.rect()))
+        
+        if not keep_transform:
+            self.fitInView(pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
 
 class InteractiveCanvas(QGraphicsScene):
     polygon_completed = pyqtSignal(QPolygonF)
@@ -238,7 +280,11 @@ class InteractiveCanvas(QGraphicsScene):
         self.reset_drawing()
 
     def mousePressEvent(self, event):
-        # Pass event through to View when in Select/Move mode for scroll/panning
+        # Forward middle-click pan directly to ZoomableView
+        if event.button() == Qt.MouseButton.MiddleButton:
+            event.ignore()
+            return
+
         if self.draw_mode == "Select/Move":
             super().mousePressEvent(event)
             return
@@ -246,7 +292,7 @@ class InteractiveCanvas(QGraphicsScene):
         if self.draw_mode in ("Crop", "Warp"):
             if event.button() == Qt.MouseButton.LeftButton:
                 self.point_clicked.emit(event.scenePos())
-                event.accept()
+            super().mousePressEvent(event)
             return
 
         if event.button() == Qt.MouseButton.LeftButton:
@@ -271,7 +317,7 @@ class InteractiveCanvas(QGraphicsScene):
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if self.draw_mode in ("Crop", "Warp", "Select/Move"):
+        if self.draw_mode in ("Select/Move", "Crop", "Warp"):
             super().mouseMoveEvent(event)
             return
 
@@ -283,7 +329,7 @@ class InteractiveCanvas(QGraphicsScene):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
-        if self.draw_mode in ("Crop", "Warp", "Select/Move"):
+        if self.draw_mode in ("Select/Move", "Crop", "Warp"):
             super().mouseReleaseEvent(event)
             return
 
@@ -416,14 +462,15 @@ class VisiMacStudio(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("VisiMac Studio - Deep Learning Workstation")
+        
         script_dir = os.path.dirname(os.path.abspath(__file__))
         icon_path = os.path.join(script_dir, "VisiMac-Studio-icon.png")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
+
         self.resize(1500, 950)
         self.is_dark_mode = True
 
-        # State Variables
         self.image_folder = ""
         self.image_paths = []
         self.current_idx = 0
@@ -431,11 +478,9 @@ class VisiMacStudio(QMainWindow):
         self.display_cv_img = None
         self.completed_history = set()
 
-        # Canvas Points for Manual Tools
         self.crop_points = []
         self.warp_points = []
 
-        # YOLO & Class Labeling State
         self.classes = []
         self.annotations = []
         self.last_label = ""
@@ -444,14 +489,11 @@ class VisiMacStudio(QMainWindow):
         self.inf_image_paths = []
         self.inf_current_idx = 0
 
-        # Resizer Queue
         self.resizer_queue = []
         
-        # Dedicated Augmentation State
         self.aug_image_paths = []
         self.aug_history = set()
         
-        # Dedicated Augmentation Preview State
         self.aug_original_cv_img = None
         self.aug_display_cv_img = None
         self.aug_crop_points = []
@@ -477,7 +519,6 @@ class VisiMacStudio(QMainWindow):
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
 
-        # Tab Order: Resizer -> Splitter -> Enricher -> Annotator -> Config -> Progress -> Inference
         self.tab_resizer = QWidget()
         self.setup_resizer_tab()
         self.tabs.addTab(self.tab_resizer, "Image Resizer + Compressor")
@@ -506,7 +547,6 @@ class VisiMacStudio(QMainWindow):
         self.setup_inference_tab()
         self.tabs.addTab(self.tab_inference, "Inference && Model Export")
 
-        # Header Corner Items: Info Button + Theme Toggle
         self.theme_toggle = ThemeToggle()
         self.theme_toggle.setChecked(self.is_dark_mode)
         self.theme_toggle.toggled.connect(self.apply_theme)
@@ -529,7 +569,6 @@ class VisiMacStudio(QMainWindow):
     def setup_workspace_tab(self):
         layout = QHBoxLayout()
 
-        # Left Column: Navigation & Directory Operations
         left_box = QGroupBox("Directory & Image Queue")
         left_layout = QVBoxLayout()
 
@@ -578,7 +617,6 @@ class VisiMacStudio(QMainWindow):
         left_box.setLayout(left_layout)
         left_box.setFixedWidth(280)
 
-        # Center Column: Interactive Canvas View
         self.canvas = InteractiveCanvas()
         self.canvas.polygon_completed.connect(self.handle_new_poly)
         self.canvas.point_clicked.connect(self.handle_canvas_point)
@@ -596,11 +634,9 @@ class VisiMacStudio(QMainWindow):
         self.btn_fit_screen.clicked.connect(self.fit_canvas_to_screen)
         center_layout.addWidget(self.btn_fit_screen, 0, 0, alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
 
-        # Right Column: Annotation Table & AI Assist
         right_box = QGroupBox("AI Annotation Workstation")
         right_layout = QVBoxLayout()
 
-        # Tools Selector (Removed Crop/Warp)
         tool_row = QHBoxLayout()
         tool_row.addWidget(QLabel("Active Mode:"))
         self.combo_mode = QComboBox()
@@ -609,7 +645,6 @@ class VisiMacStudio(QMainWindow):
         tool_row.addWidget(self.combo_mode, stretch=1)
         right_layout.addLayout(tool_row)
 
-        # AI Assistance Controls
         ai_box = QGroupBox("AI Assist & Auto-Labeling")
         ai_layout = QVBoxLayout()
         btn_copy_prev = QPushButton("📋 Copy Previous Frame Shapes")
@@ -636,7 +671,6 @@ class VisiMacStudio(QMainWindow):
         ai_box.setLayout(ai_layout)
         right_layout.addWidget(ai_box)
 
-        # Annotations Table
         right_layout.addWidget(QLabel("Annotated Objects:"))
         self.table_objects = QTableWidget(0, 2)
         self.table_objects.setHorizontalHeaderLabels(["Label", "Shape"])
@@ -661,7 +695,6 @@ class VisiMacStudio(QMainWindow):
         self.tab_workspace.setLayout(layout)
 
     def update_annotation_colors(self):
-        """Applies distinct colors and semi-transparent fills based on Class ID"""
         for ann in self.annotations:
             label = ann['label']
             try:
@@ -691,11 +724,9 @@ class VisiMacStudio(QMainWindow):
     def setup_resizer_tab(self):
         main_layout = QHBoxLayout()
 
-        # Left Settings Column
         left_panel = QGroupBox("Scaling & Quality Parameters")
         left_layout = QVBoxLayout()
 
-        # Dimensions Group
         dim_group = QGroupBox("Dimension Controls")
         dim_layout = QGridLayout()
 
@@ -727,7 +758,6 @@ class VisiMacStudio(QMainWindow):
         dim_group.setLayout(dim_layout)
         left_layout.addWidget(dim_group)
 
-        # File Size Compression Group
         comp_group = QGroupBox("Quality & Compression Engine")
         comp_layout = QFormLayout()
 
@@ -739,7 +769,6 @@ class VisiMacStudio(QMainWindow):
         comp_group.setLayout(comp_layout)
         left_layout.addWidget(comp_group)
 
-        # Export Format Group
         fmt_group = QGroupBox("Format & Rotation")
         fmt_layout = QFormLayout()
 
@@ -757,7 +786,6 @@ class VisiMacStudio(QMainWindow):
         left_panel.setLayout(left_layout)
         left_panel.setFixedWidth(350)
 
-        # Right Panel: Queue & Preview Engine
         right_panel = QGroupBox("Processing Queue & Live Analytics")
         right_layout = QVBoxLayout()
 
@@ -784,7 +812,6 @@ class VisiMacStudio(QMainWindow):
         self.lbl_queue_count = QLabel("0 files in queue")
         right_layout.addWidget(self.lbl_queue_count)
 
-        # Preview Details
         self.preview_resizer_view = ZoomableView()
         self.preview_resizer_view.setFixedHeight(220)
         right_layout.addWidget(self.preview_resizer_view)
@@ -866,7 +893,6 @@ class VisiMacStudio(QMainWindow):
     def setup_aug_tab(self):
         main_layout = QHBoxLayout()
 
-        # Left Panel: Ranges & Sliders
         left_panel = QGroupBox("Configuration & Parameters")
         left_layout = QVBoxLayout(left_panel)
 
@@ -889,7 +915,6 @@ class VisiMacStudio(QMainWindow):
         dir_layout.addWidget(btn_aug_out, 1, 2)
         left_layout.addLayout(dir_layout)
 
-        # Status
         self.aug_lbl_status = QLabel("Total Images: 0 | Enriched: 0")
         self.aug_lbl_status.setStyleSheet("font-weight: bold; margin-top: 5px; margin-bottom: 5px;")
         left_layout.addWidget(self.aug_lbl_status)
@@ -945,7 +970,6 @@ class VisiMacStudio(QMainWindow):
         
         left_layout.addWidget(ranges_group, stretch=1)
 
-        # Batch Generation Setup
         gen_box = QGroupBox("Batch Generator Options")
         gen_layout = QFormLayout()
         self.spin_aug_gen_count = QSpinBox()
@@ -963,7 +987,6 @@ class VisiMacStudio(QMainWindow):
 
         left_panel.setFixedWidth(380)
 
-        # Right Panel: Interactive Visual Simulation & Manual Tools
         right_panel = QGroupBox("Augmentation Live Simulation Engine")
         right_layout = QVBoxLayout()
 
@@ -1009,7 +1032,7 @@ class VisiMacStudio(QMainWindow):
         btn_aug_preview.clicked.connect(self.run_aug_preview)
         right_layout.addWidget(btn_aug_preview)
 
-        # Image Queue Navigation Row
+        # Image Queue Navigation Controls
         aug_nav_row = QHBoxLayout()
         btn_aug_prev = QPushButton("◄ Previous Image")
         btn_aug_prev.clicked.connect(self.aug_prev_image)
@@ -1044,7 +1067,7 @@ class VisiMacStudio(QMainWindow):
                 y1, y2 = int(min(p1.y(), p2.y())), int(max(p1.y(), p2.y()))
                 if x2 > x1 and y2 > y1:
                     self.aug_display_cv_img = self.aug_display_cv_img[y1:y2, x1:x2]
-                    self.aug_active_base_img = self.aug_display_cv_img.copy() # Store cropped base
+                    self.aug_active_base_img = self.aug_display_cv_img.copy()
                     self.aug_crop_points = []
                     self.aug_combo_mode.setCurrentText("Select/Move")
                     self.render_aug_canvas()
@@ -1060,7 +1083,7 @@ class VisiMacStudio(QMainWindow):
                 pts2 = np.float32([[0, 0], [mW - 1, 0], [mW - 1, mH - 1], [0, mH - 1]])
                 M = cv2.getPerspectiveTransform(pts1, pts2)
                 self.aug_display_cv_img = cv2.warpPerspective(self.aug_display_cv_img, M, (mW, mH))
-                self.aug_active_base_img = self.aug_display_cv_img.copy() # Store warped base
+                self.aug_active_base_img = self.aug_display_cv_img.copy()
                 self.aug_warp_points = []
                 self.aug_combo_mode.setCurrentText("Select/Move")
                 self.render_aug_canvas()
@@ -1078,7 +1101,7 @@ class VisiMacStudio(QMainWindow):
         self.aug_crop_points, self.aug_warp_points = [], []
         if hasattr(self, 'aug_lbl_counter'):
             self.aug_lbl_counter.setText(f"{self.aug_current_idx + 1} / {len(self.aug_image_paths)} - {os.path.basename(path)}")
-        self.render_aug_canvas()
+        self.render_aug_canvas(reset_zoom=True)
 
     def aug_prev_image(self, *args):
         if hasattr(self, 'aug_image_paths') and self.aug_image_paths:
@@ -1101,7 +1124,7 @@ class VisiMacStudio(QMainWindow):
         M[0, 2] += (new_w / 2) - center[0]
         M[1, 2] += (new_h / 2) - center[1]
         self.aug_display_cv_img = cv2.warpAffine(self.aug_display_cv_img, M, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-        self.aug_active_base_img = self.aug_display_cv_img.copy() # Store rotated base
+        self.aug_active_base_img = self.aug_display_cv_img.copy()
         self.render_aug_canvas()
 
     def aug_rotate_custom(self, *args):
@@ -1114,12 +1137,15 @@ class VisiMacStudio(QMainWindow):
     def aug_reset_image(self, *args):
         if hasattr(self, 'aug_original_cv_img') and self.aug_original_cv_img is not None:
             self.aug_display_cv_img = self.aug_original_cv_img.copy()
-            self.aug_active_base_img = self.aug_original_cv_img.copy() # Reset active base
+            self.aug_active_base_img = self.aug_original_cv_img.copy()
             self.aug_crop_points, self.aug_warp_points = [], []
             self.render_aug_canvas()
 
-    def render_aug_canvas(self):
+    def render_aug_canvas(self, reset_zoom=False):
         if not hasattr(self, 'aug_display_cv_img') or self.aug_display_cv_img is None: return
+
+        transform = self.aug_preview_view.transform()
+
         self.aug_canvas.blockSignals(True)
         self.aug_canvas.clear()
 
@@ -1131,10 +1157,12 @@ class VisiMacStudio(QMainWindow):
         self.aug_canvas.setSceneRect(QRectF(0, 0, w, h))
         self.aug_canvas.blockSignals(False)
 
-        self.aug_preview_view.fitInView(self.aug_canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        if reset_zoom:
+            self.aug_preview_view.fitInView(self.aug_canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        else:
+            self.aug_preview_view.setTransform(transform)
 
     def get_aug_image(self, img=None):
-        # Use transformed active canvas state if no image is passed
         if img is None:
             if hasattr(self, 'aug_display_cv_img') and self.aug_display_cv_img is not None:
                 img = self.aug_display_cv_img.copy()
@@ -1176,7 +1204,6 @@ class VisiMacStudio(QMainWindow):
         return img_aug
 
     def run_aug_preview(self, *args):
-        # Fallback if no image loaded yet
         if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
             if not self.aug_image_paths:
                 QMessageBox.information(self, "Preview", "Load an input dataset folder first.")
@@ -1186,7 +1213,6 @@ class VisiMacStudio(QMainWindow):
             self.aug_original_cv_img = img.copy()
             self.aug_active_base_img = img.copy()
 
-        # Apply synthetic parameters on top of the warped/cropped active base
         img_aug = self.get_aug_image(self.aug_active_base_img)
         if img_aug is not None:
             self.aug_display_cv_img = img_aug
@@ -1205,7 +1231,6 @@ class VisiMacStudio(QMainWindow):
         os.makedirs(out_dir, exist_ok=True)
         count = self.spin_aug_gen_count.value()
 
-        # Use the warped/cropped base image
         base_img = self.aug_active_base_img.copy()
 
         created = 0
@@ -1213,10 +1238,10 @@ class VisiMacStudio(QMainWindow):
         for i in range(count):
             img_aug = self.get_aug_image(base_img)
             if img_aug is not None:
-                cv2.imwrite(os.path.join(out_dir, f"image_enriched_{timestamp}_var_{i+1}.jpg"), img_aug)
+                cv2.imwrite(os.path.join(out_dir, f"warped_enriched_{timestamp}_var_{i+1}.jpg"), img_aug)
                 created += 1
 
-        QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the manipualted image.")
+        QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the manipulated image.")
 
     def setup_config_tab(self, *args):
         main_layout = QVBoxLayout()
@@ -1254,7 +1279,6 @@ class VisiMacStudio(QMainWindow):
         paths_group.setLayout(paths_layout)
         main_layout.addWidget(paths_group)
 
-        # Hyperparameters
         hyper_group = QGroupBox("Training Hyperparameters")
         hyper_layout = QGridLayout()
 
@@ -1297,7 +1321,6 @@ class VisiMacStudio(QMainWindow):
     def setup_progress_tab(self):
         main_layout = QHBoxLayout()
 
-        # Console Stream
         left_layout = QVBoxLayout()
         status_row = QHBoxLayout()
         self.lbl_train_status = QLabel("Status: Idle Workstation")
@@ -1322,7 +1345,6 @@ class VisiMacStudio(QMainWindow):
         self.console_log.setReadOnly(True)
         left_layout.addWidget(self.console_log)
 
-        # Analytics Tabs
         analytics_group = QGroupBox("Performance Metrics & Diagnostics")
         analytics_layout = QVBoxLayout(analytics_group)
 
@@ -1423,6 +1445,11 @@ class VisiMacStudio(QMainWindow):
         export_layout.addRow(btn_run_export)
         export_group.setLayout(export_layout)
 
+        # ADD BOTH GROUPS TO LAYOUT
+        top_row.addWidget(inf_group, stretch=2)
+        top_row.addWidget(export_group, stretch=1)
+        main_layout.addLayout(top_row)
+
         # Visual Display
         self.inf_view = ZoomableView()
         main_layout.addWidget(self.inf_view, stretch=1)
@@ -1501,12 +1528,14 @@ class VisiMacStudio(QMainWindow):
 
         self.crop_points, self.warp_points = [], []
         self.annotations = []
-        self.render_canvas_image()
+        self.render_canvas_image(reset_zoom=True)
         self.load_existing_annotations(path)
 
-    def render_canvas_image(self):
+    def render_canvas_image(self, reset_zoom=False):
         if self.display_cv_img is None: return
         
+        transform = self.canvas_view.transform()
+
         self.canvas.blockSignals(True)
         self.table_objects.blockSignals(True)
         self.canvas.clear()
@@ -1525,7 +1554,10 @@ class VisiMacStudio(QMainWindow):
         self.canvas.blockSignals(False)
         self.table_objects.blockSignals(False)
 
-        self.fit_canvas_to_screen()
+        if reset_zoom:
+            self.fit_canvas_to_screen()
+        else:
+            self.canvas_view.setTransform(transform)
 
     def fit_canvas_to_screen(self, *args):
         if self.canvas.sceneRect().width() > 0:
@@ -1555,7 +1587,7 @@ class VisiMacStudio(QMainWindow):
         self.crop_points, self.warp_points = [], []
 
     def handle_canvas_point(self, pt):
-        pass # Only relevant in Augmentor tab now
+        pass
 
     def rotate_fixed(self, angle):
         if self.display_cv_img is None: return
@@ -1576,12 +1608,6 @@ class VisiMacStudio(QMainWindow):
             self.rotate_fixed(angle)
         except ValueError:
             QMessageBox.critical(self, "Error", "Enter a valid numeric angle.")
-
-    # def reset_image(self):
-    #     if self.original_cv_img is not None:
-    #         self.display_cv_img = self.original_cv_img.copy()
-    #         self.crop_points, self.warp_points = [], []
-    #         self.render_canvas_image()
 
     def handle_new_poly(self, polygon):
         dialog = LabelDialog(self.classes, self.last_label, self)
@@ -2146,39 +2172,6 @@ class VisiMacStudio(QMainWindow):
         comp = len(self.aug_history)
         self.aug_lbl_status.setText(f"Total Images: {tot} | Enriched: {comp}")
 
-    def get_aug_image(self, img):
-        b_min, b_max = self.aug_b_min.value(), self.aug_b_max.value()
-        c_min, c_max = self.aug_c_min.value(), self.aug_c_max.value()
-        r_min, r_max = self.aug_r_min.value(), self.aug_r_max.value()
-        l_min, l_max = self.aug_l_min.value(), self.aug_l_max.value()
-        w_min, w_max = self.aug_w_min.value(), self.aug_w_max.value()
-
-        h, w = img.shape[:2]
-
-        alpha = random.uniform(c_min, c_max)
-        beta = random.uniform(b_min, b_max)
-        img_aug = cv2.convertScaleAbs(img, alpha=alpha, beta=beta)
-
-        inv_gamma = 1.0 / random.uniform(l_min, l_max)
-        table = np.array([((val / 255.0) ** inv_gamma) * 255 for val in np.arange(0, 256)]).astype("uint8")
-        img_aug = cv2.LUT(img_aug, table)
-
-        if w_max > 0:
-            wp = random.uniform(w_min, w_max) / 100.0
-            dx, dy = w * wp, h * wp
-            pts1 = np.float32([[0,0], [w,0], [w,h], [0,h]])
-            pts2 = np.float32([
-                [random.uniform(-dx, dx), random.uniform(-dy, dy)],
-                [w + random.uniform(-dx, dx), random.uniform(-dy, dy)],
-                [w + random.uniform(-dx, dx), h + random.uniform(-dy, dy)],
-                [random.uniform(-dx, dx), h + random.uniform(-dy, dy)]
-            ])
-            img_aug = cv2.warpPerspective(img_aug, cv2.getPerspectiveTransform(pts1, pts2), (w, h), borderMode=cv2.BORDER_REPLICATE)
-
-        M = cv2.getRotationMatrix2D((w//2, h//2), random.uniform(r_min, r_max), 1.0)
-        img_aug = cv2.warpAffine(img_aug, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
-        return img_aug
-
     def start_automl_tuning(self, *args):
         data_yaml = self.data_yaml_input.text().strip()
         if not os.path.exists(data_yaml):
@@ -2318,7 +2311,6 @@ def main():
     try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('visimac.studio.engine.1.0')
     except Exception: pass
     
-    # Replace how icon_path is loaded in __init__ and main:
     script_dir = os.path.dirname(os.path.abspath(__file__))
     icon_path = os.path.join(script_dir, "VisiMac-Studio-icon.png")
     if os.path.exists(icon_path):
