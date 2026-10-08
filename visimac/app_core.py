@@ -35,7 +35,6 @@ from PyQt6.QtGui import (
     QShortcut, QKeySequence
 )
 
-# Optional Ultralytics import fallback to preserve non-YOLO functions
 try:
     from ultralytics import YOLO
     from ultralytics.utils import LOGGER
@@ -300,7 +299,6 @@ class SplitConfigDialog(QDialog):
     def get_ratios(self): return self.ts.value()/100.0, self.vs.value()/100.0, self.tes.value()/100.0
     def get_format(self): return "Detection" if "Detection" in self.fc.currentText() else "Segmentation"
 
-# --- WORKER THREADS ---
 class YoloTrainerThread(QThread):
     log_signal, progress_signal, finished_signal, stopped_signal, error_signal = pyqtSignal(str), pyqtSignal(int, str, str), pyqtSignal(object), pyqtSignal(), pyqtSignal(str)
     def __init__(self, params): super().__init__(); self.params = params; self.is_stopped = False
@@ -357,7 +355,6 @@ class ExportThread(QThread):
             self.finished_signal.emit(str(fd))
         except Exception as e: self.error_signal.emit(str(e))
 
-# --- MAIN APPLICATION WORKSTATION ---
 class VisiMacStudio(QMainWindow):
     unit_to_inches = {"px": None, "in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4, "pt": 1 / 72.0}
 
@@ -473,7 +470,6 @@ class VisiMacStudio(QMainWindow):
         corner_layout.addWidget(self.theme_toggle, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.tabs.setCornerWidget(corner_widget, Qt.Corner.TopRightCorner)
 
-    # --- TAB 1: WORKSPACE & ANNOTATOR ---
     def setup_workspace_tab(self):
         layout = QHBoxLayout()
 
@@ -608,7 +604,6 @@ class VisiMacStudio(QMainWindow):
         layout.addWidget(right_box)
         self.tab_workspace.setLayout(layout)
 
-    # --- COLOR/RENDER LOGIC ---
     def update_annotation_colors(self):
         """Applies distinct colors and semi-transparent fills based on Class ID"""
         for ann in self.annotations:
@@ -637,7 +632,6 @@ class VisiMacStudio(QMainWindow):
             ann['item'].setPen(pen)
             ann['item'].setBrush(brush)
 
-    # --- TAB 2: BATCH RESIZER & COMPRESSION ENGINE (KILOSCALE) ---
     def setup_resizer_tab(self):
         main_layout = QHBoxLayout()
 
@@ -757,7 +751,6 @@ class VisiMacStudio(QMainWindow):
         main_layout.addWidget(right_panel, stretch=1)
         self.tab_resizer.setLayout(main_layout)
 
-    # --- TAB 3: TILE SPLITTER ENGINE ---
     def setup_splitter_tab(self):
         container = QWidget()
         layout = QVBoxLayout(container)
@@ -814,71 +807,6 @@ class VisiMacStudio(QMainWindow):
         self.tab_splitter.setLayout(layout)
         self.update_splitter_grid_modes()
 
-    def update_splitter_grid_modes(self):
-        n = self.spin_split_parts.value()
-        options = []
-        for r in range(1, n + 1):
-            if n % r == 0:
-                c = n // r
-                options.append(f"{r} Rows x {c} Cols")
-        self.combo_grid_mode.clear()
-        self.combo_grid_mode.addItems(options)
-
-    def process_image_splitting(self):
-        in_path = self.entry_split_in.text().strip()
-        out_path = self.entry_split_out.text().strip()
-
-        if not in_path or not os.path.exists(in_path) or not out_path:
-            QMessageBox.warning(self, "Error", "Specify valid Input and Output directories.")
-            return
-
-        n_parts = self.spin_split_parts.value()
-        mode_str = self.combo_grid_mode.currentText()
-        rows = int(mode_str.split(" Rows")[0])
-        cols = int(mode_str.split("x ")[1].split(" Cols")[0])
-
-        exts = ('*.jpg', '*.jpeg', '*.png', '*.bmp', '*.webp')
-        files = []
-        for ext in exts:
-            files.extend(glob.glob(os.path.join(in_path, ext)))
-
-        if not files:
-            QMessageBox.warning(self, "No Images", "No images found in input folder.")
-            return
-
-        use_subfolders = self.chk_subfolders.isChecked()
-        pad_len = len(str(n_parts))
-        created_count = 0
-
-        for img_path in files:
-            img = cv2.imread(img_path)
-            if img is None: continue
-            h, w = img.shape[:2]
-            tile_h, tile_w = h // rows, w // cols
-            base_name, ext = os.path.splitext(os.path.basename(img_path))
-
-            part_idx = 1
-            for r in range(rows):
-                for c in range(cols):
-                    y1, y2 = r * tile_h, (r + 1) * tile_h if r < rows - 1 else h
-                    x1, x2 = c * tile_w, (c + 1) * tile_w if c < cols - 1 else w
-                    tile = img[y1:y2, x1:x2]
-
-                    str_idx = str(part_idx).zfill(pad_len)
-                    if use_subfolders:
-                        sub = os.path.join(out_path, f"part_{str_idx}")
-                        os.makedirs(sub, exist_ok=True)
-                        save_p = os.path.join(sub, f"{base_name}_part_{str_idx}{ext}")
-                    else:
-                        save_p = os.path.join(out_path, f"{base_name}_part_{str_idx}{ext}")
-
-                    cv2.imwrite(save_p, tile)
-                    part_idx += 1
-                    created_count += 1
-
-        QMessageBox.information(self, "Splitting Success", f"Split {len(files)} images into {created_count} tile parts.")
-
-    # --- TAB 4: SYNTHETIC DATA ENRICHER (DEDICATED) ---
     def setup_aug_tab(self):
         main_layout = QHBoxLayout()
 
@@ -1081,14 +1009,14 @@ class VisiMacStudio(QMainWindow):
         self.aug_active_base_img = self.aug_display_cv_img.copy() # Store rotated base
         self.render_aug_canvas()
 
-    def aug_rotate_custom(self):
+    def aug_rotate_custom(self, *args):
         try:
             angle = float(self.aug_entry_angle.text())
             self.aug_rotate_fixed(angle)
         except ValueError:
             QMessageBox.critical(self, "Error", "Enter a valid numeric angle.")
 
-    def aug_reset_image(self):
+    def aug_reset_image(self, *args):
         if hasattr(self, 'aug_original_cv_img') and self.aug_original_cv_img is not None:
             self.aug_display_cv_img = self.aug_original_cv_img.copy()
             self.aug_active_base_img = self.aug_original_cv_img.copy() # Reset active base
@@ -1109,28 +1037,6 @@ class VisiMacStudio(QMainWindow):
         self.aug_canvas.blockSignals(False)
 
         self.aug_preview_view.fitInView(self.aug_canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-
-    def aug_load_input(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Input Directory")
-        if folder:
-            self.aug_entry_in.setText(folder)
-            valid_exts = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
-            paths = set()
-            for f in os.listdir(folder):
-                if os.path.splitext(f)[1].lower() in valid_exts:
-                    paths.add(os.path.normpath(os.path.join(folder, f)))
-            self.aug_image_paths = sorted(list(paths))
-            self.aug_update_status()
-
-    def aug_load_output(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Output Directory")
-        if folder:
-            self.aug_entry_out.setText(folder)
-
-    def aug_update_status(self):
-        tot = len(self.aug_image_paths)
-        comp = len(self.aug_history)
-        self.aug_lbl_status.setText(f"Total Images: {tot} | Enriched: {comp}")
 
     def get_aug_image(self, img=None):
         # Use transformed active canvas state if no image is passed
@@ -1174,7 +1080,7 @@ class VisiMacStudio(QMainWindow):
         img_aug = cv2.warpAffine(img_aug, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
         return img_aug
 
-    def run_aug_preview(self):
+    def run_aug_preview(self, *args):
         # Fallback if no image loaded yet
         if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
             if not self.aug_image_paths:
@@ -1191,7 +1097,7 @@ class VisiMacStudio(QMainWindow):
             self.aug_display_cv_img = img_aug
             self.render_aug_canvas()
 
-    def enrich_current_image(self):
+    def enrich_current_image(self, *args):
         out_dir = self.aug_entry_out.text().strip()
         if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
             QMessageBox.warning(self, "Error", "No image is currently loaded on the canvas.")
@@ -1217,9 +1123,9 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the warped image.")
 
-    def generate_synthetic_dataset(self):
+    def generate_synthetic_dataset(self, *args):
         out_dir = self.aug_entry_out.text().strip()
-        if not hasattr(self, 'aug_display_cv_img') or self.aug_display_cv_img is None:
+        if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
             QMessageBox.warning(self, "Error", "No image currently loaded on the canvas to enrich.")
             return
 
@@ -1230,10 +1136,9 @@ class VisiMacStudio(QMainWindow):
         os.makedirs(out_dir, exist_ok=True)
         count = self.spin_aug_gen_count.value()
 
-        # Capture the active image with its applied crop/warp/rotation state
-        base_img = self.aug_display_cv_img.copy()
+        # Capture the active base image with applied crop/warp/rotation state
+        base_img = self.aug_active_base_img.copy()
 
-        # Use current timestamp/index identifier for output files
         timestamp = int(time.time())
         created = 0
 
@@ -1245,8 +1150,7 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Success", f"Single image enrichment completed! Saved {created} variant(s) to output directory.")
 
-    # --- TAB 5: YOLO CONFIGURATION & AUTOML ---
-    def setup_config_tab(self):
+    def setup_config_tab(self, *args):
         main_layout = QVBoxLayout()
 
         paths_group = QGroupBox("Model Backbone & Dataset Mapping")
@@ -1322,7 +1226,6 @@ class VisiMacStudio(QMainWindow):
 
         self.tab_config.setLayout(main_layout)
 
-    # --- TAB 6: TRAINING PROGRESS & METRICS ---
     def setup_progress_tab(self):
         main_layout = QHBoxLayout()
 
@@ -1374,8 +1277,7 @@ class VisiMacStudio(QMainWindow):
         main_layout.addWidget(analytics_group, stretch=5)
         self.tab_progress.setLayout(main_layout)
 
-    # --- TAB 7: INFERENCE & MODEL EXPORT ---
-    def setup_inference_tab(self):
+    def setup_inference_tab(self, *args):
         main_layout = QVBoxLayout()
 
         top_row = QHBoxLayout()
@@ -1466,9 +1368,7 @@ class VisiMacStudio(QMainWindow):
 
         self.tab_inference.setLayout(main_layout)
 
-    # --- LOGIC & CONTROLLERS ---
-
-    def load_directory(self):
+    def load_directory(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Image Directory")
         if folder:
             self.image_folder = folder
@@ -1493,7 +1393,7 @@ class VisiMacStudio(QMainWindow):
                 self.current_idx = 0
                 self.load_current_image()
 
-    def set_output_folder(self):
+    def set_output_folder(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Output Directory")
         if folder:
             self.output_folder = folder
@@ -1563,13 +1463,13 @@ class VisiMacStudio(QMainWindow):
             self.current_idx = row
             self.load_current_image()
 
-    def prev_image(self):
+    def prev_image(self, *args):
         if self.current_idx > 0:
             self.save_current_annotations()
             self.current_idx -= 1
             self.load_current_image()
 
-    def next_image(self):
+    def next_image(self, *args):
         if self.current_idx < len(self.image_paths) - 1:
             self.save_current_annotations()
             self.current_idx += 1
@@ -1596,7 +1496,7 @@ class VisiMacStudio(QMainWindow):
         self.display_cv_img = cv2.warpAffine(self.display_cv_img, M, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         self.render_canvas_image()
 
-    def rotate_custom(self):
+    def rotate_custom(self, *args):
         try:
             angle = float(self.entry_angle.text())
             self.rotate_fixed(angle)
@@ -1706,7 +1606,7 @@ class VisiMacStudio(QMainWindow):
             with open(os.path.join(self.image_folder, "classes.txt"), 'w') as f:
                 for c in self.classes: f.write(f"{c}\n")
 
-    def copy_previous_frame_shapes(self):
+    def copy_previous_frame_shapes(self, *args):
         if self.current_idx > 0 and self.image_paths:
             prev_path = self.image_paths[self.current_idx - 1]
             self.load_existing_annotations(prev_path)
@@ -1714,7 +1614,7 @@ class VisiMacStudio(QMainWindow):
         else:
             QMessageBox.warning(self, "Unavailable", "No previous image available to copy annotations from.")
 
-    def load_ai_model(self):
+    def load_ai_model(self, *args):
         if not HAS_YOLO:
             QMessageBox.critical(self, "Error", "Ultralytics is not installed.")
             return
@@ -1724,7 +1624,7 @@ class VisiMacStudio(QMainWindow):
             self.btn_run_ai.setEnabled(True)
             QMessageBox.information(self, "AI Model Loaded", f"Loaded model: {os.path.basename(path)}")
 
-    def run_ai_autolabel(self):
+    def run_ai_autolabel(self, *args):
         if not self.ai_model or not self.image_paths: return
         img_path = self.image_paths[self.current_idx]
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -1812,7 +1712,7 @@ class VisiMacStudio(QMainWindow):
             self.update_annotation_colors()
             self.save_current_annotations()
 
-    def run_health_check(self):
+    def run_health_check(self, *args):
         if not self.image_folder:
             QMessageBox.information(self, "Health Check", "Please load a dataset folder first.")
             return
@@ -1851,7 +1751,7 @@ class VisiMacStudio(QMainWindow):
         if overlap_issues: msg += f"\nHigh IoU Overlaps:\n{list(set(overlap_issues))[:3]}"
         QMessageBox.information(self, "Health Check", msg)
 
-    def show_dataset_analytics(self):
+    def show_dataset_analytics(self, *args):
         if not self.image_paths:
             return QMessageBox.information(self, "Analytics", "Load a dataset first.")
         counts = {}
@@ -1895,7 +1795,7 @@ class VisiMacStudio(QMainWindow):
         layout.addWidget(scroll)
         dialog.exec()
 
-    def export_and_split_dataset(self):
+    def export_and_split_dataset(self, *args):
         if not self.image_paths: return
         dialog = SplitConfigDialog(self)
         if not dialog.exec(): return
@@ -1945,14 +1845,13 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Export Complete", f"Exported dataset successfully to:\n{out_dir}")
 
-# --- BATCH RESIZER LOGIC (KILOSCALE) ---
     def resizer_add_files(self, *args):
         files, _ = QFileDialog.getOpenFileNames(self, "Select Images", "", "Images (*.jpg *.jpeg *.png *.webp *.bmp)")
         for f in files:
             if f not in self.resizer_queue: self.resizer_queue.append(f)
         self.resizer_update_queue_ui()
 
-    def resizer_add_folder(self):
+    def resizer_add_folder(self, *args):
         folder = QFileDialog.getExistingDirectory(self, "Select Folder")
         if not folder: return
         exts = ('.jpg', '.jpeg', '.png', '.webp', '.bmp')
@@ -1969,7 +1868,7 @@ class VisiMacStudio(QMainWindow):
                     if p not in self.resizer_queue: self.resizer_queue.append(p)
         self.resizer_update_queue_ui()
 
-    def resizer_clear_queue(self):
+    def resizer_clear_queue(self, *args):
         self.resizer_queue.clear()
         self.resizer_update_queue_ui()
 
@@ -2019,7 +1918,7 @@ class VisiMacStudio(QMainWindow):
         except Exception as e:
             self.lbl_resizer_details.setText(f"Preview Error: {str(e)}")
 
-    def resizer_process_batch(self):
+    def resizer_process_batch(self, *args):
         if not self.resizer_queue: return
         out_dir = QFileDialog.getExistingDirectory(self, "Select Output Directory")
         if not out_dir: return
@@ -2084,7 +1983,6 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Export Complete", f"Batch process finished. Exported {total} images.")
 
-    # --- TILE SPLITTER LOGIC ---
     def update_splitter_grid_modes(self):
         n = self.spin_split_parts.value()
         options = []
@@ -2149,7 +2047,6 @@ class VisiMacStudio(QMainWindow):
 
         QMessageBox.information(self, "Splitting Success", f"Split {len(files)} images into {created_count} tile parts.")
 
-    # --- SYNTHETIC AUGMENTATION SIMULATION & GENERATION ---
     def aug_load_input(self):
         folder = QFileDialog.getExistingDirectory(self, "Select Input Directory")
         if folder:
@@ -2205,44 +2102,7 @@ class VisiMacStudio(QMainWindow):
         img_aug = cv2.warpAffine(img_aug, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
         return img_aug
 
-    def run_aug_preview(self):
-        if not self.aug_image_paths:
-            QMessageBox.information(self, "Preview", "Load an input dataset folder first.")
-            return
-
-        img = cv2.imread(random.choice(self.aug_image_paths))
-        if img is None: return
-        
-        self.aug_original_cv_img = img.copy()
-        img_aug = self.get_aug_image(img)
-        self.aug_display_cv_img = img_aug
-        
-        self.render_aug_canvas()
-
-    def generate_synthetic_dataset(self):
-        out_dir = self.aug_entry_out.text().strip()
-        if not self.aug_image_paths or not out_dir:
-            QMessageBox.warning(self, "Error", "Ensure input and output directories are set.")
-            return
-            
-        os.makedirs(out_dir, exist_ok=True)
-        count = self.spin_aug_gen_count.value()
-
-        for path in self.aug_image_paths:
-            img = cv2.imread(path)
-            if img is None: continue
-            
-            base_name = os.path.splitext(os.path.basename(path))[0]
-            for i in range(count):
-                img_aug = self.get_aug_image(img)
-                cv2.imwrite(os.path.join(out_dir, f"{base_name}_aug_{i+1}.jpg"), img_aug)
-            
-            self.aug_history.add(path)
-            
-        self.aug_update_status()
-        QMessageBox.information(self, "Success", f"Batch enrichment completed for {len(self.aug_image_paths)} images.")
-
-    def start_automl_tuning(self):
+    def start_automl_tuning(self, *args):
         data_yaml = self.data_yaml_input.text().strip()
         if not os.path.exists(data_yaml):
             QMessageBox.critical(self, "Error", "Data YAML file path does not exist.")
@@ -2269,7 +2129,7 @@ class VisiMacStudio(QMainWindow):
         QMessageBox.information(self, "AutoML Complete", "Optimal hyperparameters applied to controls.")
         self.tabs.setCurrentIndex(4)
 
-    def start_training(self):
+    def start_training(self, *args):
         data_yaml = self.data_yaml_input.text().strip()
         if not os.path.exists(data_yaml):
             QMessageBox.critical(self, "Error", f"YAML file path does not exist:\n{data_yaml}")
@@ -2306,7 +2166,7 @@ class VisiMacStudio(QMainWindow):
         self.trainer_thread.error_signal.connect(lambda err: QMessageBox.critical(self, "Training Error", err))
         self.trainer_thread.start()
 
-    def stop_training(self):
+    def stop_training(self, *args):
         if hasattr(self, 'trainer_thread') and self.trainer_thread.isRunning():
             self.lbl_train_status.setText("Status: Halting Training...")
             self.btn_stop_train.setEnabled(False)
@@ -2348,7 +2208,7 @@ class VisiMacStudio(QMainWindow):
         load_metric(self.view_pr_plot, ["PR_curve.png", "*PR_curve.png", "BoxPR_curve.png"])
         load_metric(self.view_val_batch, ["val_batch0_pred.jpg", "val_batch0_labels.jpg"])
 
-    def init_inference(self):
+    def init_inference(self, *args):
         if not HAS_YOLO: return QMessageBox.critical(self, "Error", "Ultralytics is not installed.")
         weights, folder = self.entry_inf_weights.text().strip(), self.entry_inf_folder.text().strip()
         if not os.path.exists(weights) or not os.path.exists(folder): return QMessageBox.critical(self, "Error", "Ensure weights and inference folder paths are valid.")
@@ -2356,7 +2216,7 @@ class VisiMacStudio(QMainWindow):
         self.inf_image_paths = sorted([os.path.normpath(os.path.join(folder, f)) for f in os.listdir(folder) if os.path.splitext(f)[1].lower() in exts])
         if self.inf_image_paths: self.inf_current_idx = 0; self.update_inference_display()
 
-    def update_inference_display(self):
+    def update_inference_display(self, *args):
         if not self.inf_model or not self.inf_image_paths: return
         path = self.inf_image_paths[self.inf_current_idx]
         self.lbl_inf_counter.setText(f"{self.inf_current_idx + 1} / {len(self.inf_image_paths)} - {os.path.basename(path)}")
@@ -2365,13 +2225,13 @@ class VisiMacStudio(QMainWindow):
         rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)); h, w, ch = rgb.shape
         self.inf_view.set_image(QPixmap.fromImage(QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888)))
 
-    def inf_next_image(self):
+    def inf_next_image(self, *args):
         if self.inf_image_paths: self.inf_current_idx = (self.inf_current_idx + 1) % len(self.inf_image_paths); self.update_inference_display()
 
-    def inf_prev_image(self):
+    def inf_prev_image(self, *args):
         if self.inf_image_paths: self.inf_current_idx = (self.inf_current_idx - 1 + len(self.inf_image_paths)) % len(self.inf_image_paths); self.update_inference_display()
 
-    def run_model_export(self):
+    def run_model_export(self, *args):
         weights, out_dir, fmt = self.entry_inf_weights.text().strip(), self.entry_export_dir.text().strip(), self.combo_export_format.currentText()
         if not os.path.exists(weights): return QMessageBox.critical(self, "Error", "Select a valid weights file first.")
         self.export_thread = ExportThread(weights, fmt, out_dir); self.export_thread.finished_signal.connect(lambda p: QMessageBox.information(self, "Export Success", f"Model exported to:\n{p}")); self.export_thread.error_signal.connect(lambda e: QMessageBox.critical(self, "Export Error", e)); self.export_thread.start()
