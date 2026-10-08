@@ -970,7 +970,7 @@ class VisiMacStudio(QMainWindow):
 
         btn_run_gen = QPushButton("⚡ ENRICH DATASET")
         btn_run_gen.setObjectName("primaryBtn")
-        btn_run_gen.clicked.connect(self.generate_synthetic_dataset)
+        btn_run_gen.clicked.connect(self.enrich_current_image)
 
         gen_layout.addRow("Variants per Source:", self.spin_aug_gen_count)
         gen_layout.addRow(btn_run_gen)
@@ -1046,6 +1046,7 @@ class VisiMacStudio(QMainWindow):
                 y1, y2 = int(min(p1.y(), p2.y())), int(max(p1.y(), p2.y()))
                 if x2 > x1 and y2 > y1:
                     self.aug_display_cv_img = self.aug_display_cv_img[y1:y2, x1:x2]
+                    self.aug_active_base_img = self.aug_display_cv_img.copy() # Store cropped base
                     self.aug_crop_points = []
                     self.aug_combo_mode.setCurrentText("Select/Move")
                     self.render_aug_canvas()
@@ -1061,6 +1062,7 @@ class VisiMacStudio(QMainWindow):
                 pts2 = np.float32([[0, 0], [mW - 1, 0], [mW - 1, mH - 1], [0, mH - 1]])
                 M = cv2.getPerspectiveTransform(pts1, pts2)
                 self.aug_display_cv_img = cv2.warpPerspective(self.aug_display_cv_img, M, (mW, mH))
+                self.aug_active_base_img = self.aug_display_cv_img.copy() # Store warped base
                 self.aug_warp_points = []
                 self.aug_combo_mode.setCurrentText("Select/Move")
                 self.render_aug_canvas()
@@ -1076,6 +1078,7 @@ class VisiMacStudio(QMainWindow):
         M[0, 2] += (new_w / 2) - center[0]
         M[1, 2] += (new_h / 2) - center[1]
         self.aug_display_cv_img = cv2.warpAffine(self.aug_display_cv_img, M, (new_w, new_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        self.aug_active_base_img = self.aug_display_cv_img.copy() # Store rotated base
         self.render_aug_canvas()
 
     def aug_rotate_custom(self):
@@ -1088,6 +1091,7 @@ class VisiMacStudio(QMainWindow):
     def aug_reset_image(self):
         if hasattr(self, 'aug_original_cv_img') and self.aug_original_cv_img is not None:
             self.aug_display_cv_img = self.aug_original_cv_img.copy()
+            self.aug_active_base_img = self.aug_original_cv_img.copy() # Reset active base
             self.aug_crop_points, self.aug_warp_points = [], []
             self.render_aug_canvas()
 
@@ -1128,7 +1132,16 @@ class VisiMacStudio(QMainWindow):
         comp = len(self.aug_history)
         self.aug_lbl_status.setText(f"Total Images: {tot} | Enriched: {comp}")
 
-    def get_aug_image(self, img):
+    def get_aug_image(self, img=None):
+        # Use transformed active canvas state if no image is passed
+        if img is None:
+            if hasattr(self, 'aug_display_cv_img') and self.aug_display_cv_img is not None:
+                img = self.aug_display_cv_img.copy()
+            else:
+                return None
+        else:
+            img = img.copy()
+
         b_min, b_max = self.aug_b_min.value(), self.aug_b_max.value()
         c_min, c_max = self.aug_c_min.value(), self.aug_c_max.value()
         r_min, r_max = self.aug_r_min.value(), self.aug_r_max.value()
@@ -1162,41 +1175,75 @@ class VisiMacStudio(QMainWindow):
         return img_aug
 
     def run_aug_preview(self):
-        if not self.aug_image_paths:
-            QMessageBox.information(self, "Preview", "Load an input dataset folder first.")
-            return
+        # Fallback if no image loaded yet
+        if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
+            if not self.aug_image_paths:
+                QMessageBox.information(self, "Preview", "Load an input dataset folder first.")
+                return
+            img = cv2.imread(self.aug_image_paths[0])
+            if img is None: return
+            self.aug_original_cv_img = img.copy()
+            self.aug_active_base_img = img.copy()
 
-        img = cv2.imread(random.choice(self.aug_image_paths))
-        if img is None: return
-        
-        self.aug_original_cv_img = img.copy()
-        img_aug = self.get_aug_image(img)
-        self.aug_display_cv_img = img_aug
-        
-        self.render_aug_canvas()
+        # Apply synthetic parameters on top of the warped/cropped active base
+        img_aug = self.get_aug_image(self.aug_active_base_img)
+        if img_aug is not None:
+            self.aug_display_cv_img = img_aug
+            self.render_aug_canvas()
 
-    def generate_synthetic_dataset(self):
+    def enrich_current_image(self):
         out_dir = self.aug_entry_out.text().strip()
-        if not self.aug_image_paths or not out_dir:
-            QMessageBox.warning(self, "Error", "Ensure input and output directories are set.")
+        if not hasattr(self, 'aug_active_base_img') or self.aug_active_base_img is None:
+            QMessageBox.warning(self, "Error", "No image is currently loaded on the canvas.")
             return
-            
+
+        if not out_dir:
+            QMessageBox.warning(self, "Error", "Select a valid output directory first.")
+            return
+
         os.makedirs(out_dir, exist_ok=True)
         count = self.spin_aug_gen_count.value()
 
-        for path in self.aug_image_paths:
-            img = cv2.imread(path)
-            if img is None: continue
-            
-            base_name = os.path.splitext(os.path.basename(path))[0]
-            for i in range(count):
-                img_aug = self.get_aug_image(img)
-                cv2.imwrite(os.path.join(out_dir, f"{base_name}_aug_{i+1}.jpg"), img_aug)
-            
-            self.aug_history.add(path)
-            
-        self.aug_update_status()
-        QMessageBox.information(self, "Success", f"Batch enrichment completed for {len(self.aug_image_paths)} images.")
+        # Use the warped/cropped base image
+        base_img = self.aug_active_base_img.copy()
+
+        created = 0
+        timestamp = int(time.time())
+        for i in range(count):
+            img_aug = self.get_aug_image(base_img)
+            if img_aug is not None:
+                cv2.imwrite(os.path.join(out_dir, f"warped_enriched_{timestamp}_var_{i+1}.jpg"), img_aug)
+                created += 1
+
+        QMessageBox.information(self, "Success", f"Enrichment complete! Saved {created} variant(s) of the warped image.")
+
+    def generate_synthetic_dataset(self):
+        out_dir = self.aug_entry_out.text().strip()
+        if not hasattr(self, 'aug_display_cv_img') or self.aug_display_cv_img is None:
+            QMessageBox.warning(self, "Error", "No image currently loaded on the canvas to enrich.")
+            return
+
+        if not out_dir:
+            QMessageBox.warning(self, "Error", "Ensure output directory is set.")
+            return
+
+        os.makedirs(out_dir, exist_ok=True)
+        count = self.spin_aug_gen_count.value()
+
+        # Capture the active image with its applied crop/warp/rotation state
+        base_img = self.aug_display_cv_img.copy()
+
+        # Use current timestamp/index identifier for output files
+        timestamp = int(time.time())
+        created = 0
+
+        for i in range(count):
+            img_aug = self.get_aug_image(base_img)
+            if img_aug is not None:
+                cv2.imwrite(os.path.join(out_dir, f"enriched_{timestamp}_variant_{i+1}.jpg"), img_aug)
+                created += 1
+
+        QMessageBox.information(self, "Success", f"Single image enrichment completed! Saved {created} variant(s) to output directory.")
 
     # --- TAB 5: YOLO CONFIGURATION & AUTOML ---
     def setup_config_tab(self):
@@ -1899,7 +1946,7 @@ class VisiMacStudio(QMainWindow):
         QMessageBox.information(self, "Export Complete", f"Exported dataset successfully to:\n{out_dir}")
 
 # --- BATCH RESIZER LOGIC (KILOSCALE) ---
-    def resizer_add_files(self):
+    def resizer_add_files(self, *args):
         files, _ = QFileDialog.getOpenFileNames(self, "Select Images", "", "Images (*.jpg *.jpeg *.png *.webp *.bmp)")
         for f in files:
             if f not in self.resizer_queue: self.resizer_queue.append(f)
