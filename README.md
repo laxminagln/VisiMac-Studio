@@ -2,6 +2,8 @@
 
 > **High-Performance Computer Vision & Dataset Preparation Engine**
 
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/visimac?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/visimac)
+
 **VisiMac Studio** is an all-in-one workstation designed for computer vision engineers, AI researchers, and data scientists. It bridges the gap between raw data collection and production model deployment by integrating multi-unit image batch processing, grid tile splitting, synthetic data augmentation, interactive dataset annotation, AutoML hyperparameter optimization, YOLO training/metrics tracking, and model export.
 
 ---
